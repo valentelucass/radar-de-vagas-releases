@@ -1,0 +1,43 @@
+name: Publicar instalador assinado
+on:
+  push:
+    branches: ['entrega/v*']
+permissions:
+  contents: write
+concurrency:
+  group: publicar-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Conferir assinatura, arquivos e endereço do atualizador
+        run: node .github/conferir.mjs
+      - name: Publicar a release e remover a entrega temporária
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#entrega/}"
+          version="${tag#v}"
+          installer="Radar-de-Vagas-Windows-x64.exe"
+          if ! gh release view "$tag" --json isDraft > "$RUNNER_TEMP/release.json"; then
+            gh release create "$tag" --target main --draft --title "Radar de Vagas $tag" --notes "Instalador e atualização do Radar de Vagas para Windows x64."
+            gh release view "$tag" --json isDraft > "$RUNNER_TEMP/release.json"
+          fi
+          if jq -e .isDraft "$RUNNER_TEMP/release.json" >/dev/null; then
+            gh release upload "$tag" "pacote/$installer" "pacote/$installer.sig" pacote/latest.json --clobber
+            latest=$(gh release list --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+            newest=$(printf '%s\n' "$tag" "$latest" | sort -V | tail -1)
+            gh release edit "$tag" --draft=false --latest="$([[ "$tag" == "$newest" ]] && echo true || echo false)"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/published.json"
+          for file in "pacote/$installer" "pacote/$installer.sig" pacote/latest.json; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg name "$(basename "$file")" --arg digest "sha256:$hash" '.draft == false and any(.assets[]; .name == $name and .digest == $digest)' "$RUNNER_TEMP/published.json" >/dev/null
+          done
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$GITHUB_REF_NAME"
