@@ -33,6 +33,6 @@ assert.ok(verify(null, payload, publicKey, signed.subarray(10)), 'Assinatura do 
 const prefix = 'trusted comment: '
 assert.ok(lines[2].startsWith(prefix))
 const comment = lines[2].slice(prefix.length)
-assert.ok(comment.split('\t').includes('app-version:' + version), 'Versão assinada diferente da release')
+assert.ok(comment.split('\t').includes('version:' + version), 'Versão assinada diferente da release')
 assert.ok(verify(null, Buffer.concat([signed.subarray(10), Buffer.from(comment)]),
   publicKey, Buffer.from(lines[3], 'base64')), 'Assinatura da versão inválida')
